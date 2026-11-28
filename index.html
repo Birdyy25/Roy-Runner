@@ -2045,7 +2045,7 @@ const BOSS_PAT = [
 ];
 const STAGE_HP = [0, 100, 85, 110], STAGE_TITLE = ['', 'RODINA', 'RODINA OP DE VESPA', 'GIGA-RODINA'], STAGE_PLACE = ['', 'DE EETZAAL', 'OP STRAAT', 'DE WIJNKELDER'];
 const STREET = {room: 'straat', floorA: '#5a5a62', floorB: '#3e3e46', text: '#f7efdc', lamp: .5};
-const BSTEP = 1 / 120, BOSS_HP = 100, REPLAY_VER = 3, REPLAY_MIN = 3;   // replays van voor de nieuwe fase 2 lopen niet meer gelijk
+const BSTEP = 1 / 120, BOSS_HP = 100, REPLAY_VER = 4, REPLAY_MIN = 4;   // replays van voor de nieuwe fase 2 lopen niet meer gelijk
 const BUK_BTN = {dx: 210, dy: 56, r: 46};   // bukknop naast SPRING
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const bossPhase = () => !BS ? 0 : BS.stage === 1 ? (BS.hp > BS.hpMax * .5 ? 0 : 1) : 2;
@@ -2072,7 +2072,7 @@ const BPU = {
   ijs: {n: 'IJSJE! ALLES BEVRIEST', d: 'bevroren', dur: 3.5},
   hart: {n: 'LASAGNE VAN MAMMA! +1 HART', d: '', dur: 0},
 };
-const PU_Y = -165;
+const PU_Y = -165, PU_X = () => W * .36, puTargetY = () => 122 - groundY;   // power-up hangt bovenin: tikken om te pakken
 function bossPickType() {
   const L = ['espresso', 'espresso', 'glizzy', 'glizzy', 'curry', 'mega', 'mega'];
   if (BS.ijsStage !== BS.stage && BS.rng() < .45) L.push('ijs');   // ijsje zeldzaam: hooguit één per fase
@@ -2085,13 +2085,13 @@ function bossPowerTick(dt) {
   // nieuwe power-up laten vallen
   if (!BS.pu) { BS.puT -= dt; if (BS.puT <= 0) { BS.pu = {type: bossPickType(), y: -groundY - 40, life: 6.5}; tone(1046, 1318, .15, 'triangle', .05); } }
   else {
-    const u = BS.pu; u.y += (PU_Y - u.y) * Math.min(1, dt * 3.2); u.life -= dt;
-    const top = BS.py - 108;
-    if (u.life > 0 && u.y > PU_Y - 30 && u.y + 22 > top && u.y - 22 < BS.py) {   // gepakt
+    const u = BS.pu; u.y += (puTargetY() - u.y) * Math.min(1, dt * 3.2); u.life -= dt;
+    if (u.life > 0 && BS.puTapNow) {   // aangetikt
+      if (!BS.replay) BS.rec.push([BS.step, 'P']);
       const T2 = u.type; BS.pu = null; BS.puT = 7 + BS.rng() * 4;
       bannerTxt = BPU[T2].n; BS.puBan = 1.6;
       [784, 1046, 1318].forEach((f, i) => tone(f, f, .12, 'triangle', .07, i * .06));
-      burst(px, groundY + PU_Y, 18, ['#ffe14f', '#fff', '#9fe08a'], 320);
+      burst(PU_X(), groundY + u.y, 18, ['#ffe14f', '#fff', '#9fe08a'], 320);
       if (T2 === 'espresso') F.espresso = BPU.espresso.dur;
       else if (T2 === 'curry') { F.curry = BPU.curry.dur; flash = .6; }
       else if (T2 === 'ijs') { F.ijs = BPU.ijs.dur; BS.ijsStage = BS.stage; tone(2000, 600, .5, 'sine', .06);   // alles wat onderweg is spat in ijsscherven uiteen
@@ -2107,7 +2107,7 @@ function bossPowerTick(dt) {
   BS.puBan = Math.max(0, (BS.puBan || 0) - dt);
 }
 function drawBossPU(c, time) {   // in de wereld (na translate naar de vloer)
-  const px = W * .2;
+  const px = PU_X();
   for (const r of BS.rain) drawWorst(c, r.x, r.y, r.rot, 26);
   const u = BS.pu; if (!u) return;
   if (u.life < 1.6 && Math.floor(time / 90) % 2) return;   // knippert als hij bijna weg is
@@ -2116,6 +2116,7 @@ function drawBossPU(c, time) {   // in de wereld (na translate naar de vloer)
   c.fillStyle = gl; c.beginPath(); c.arc(px, y, 36, 0, Math.PI * 2); c.fill();
   c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 2.5; c.beginPath(); c.arc(px, y, 25, 0, Math.PI * 2); c.stroke();
   drawPUIcon(c, u.type, px, y, time, .8);
+  if (!BS.replay) { const pk = 1 + Math.sin(time / 120) * .12; c.save(); c.translate(px, y + 44); c.scale(pk, pk); c.fillStyle = 'rgba(30,16,8,.75)'; rr(c, -24, -11, 48, 22, 11); c.fill(); hudText(c, 'TIK!', 0, 6, 14, 'center', '#ffe14f'); c.restore(); }
 }
 function drawPUIcon(c, t, x, y, time, s) {
   c.save(); c.translate(x, y); c.scale(s, s);
@@ -2216,13 +2217,14 @@ function updateBoss(dt) {
 function bossStep(dt) {
   BS.step++;
   // invoer: live opnemen, of uit de replay halen
-  let tap = false, thr = false, koTap = false;
-  if (BS.replay) { const R = BS.replay; while (R.i < R.ev.length && R.ev[R.i][0] <= BS.step) { const k = R.ev[R.i][1]; if (k === 'J') tap = true; else if (k === 'T') thr = true; else if (k === 'H') BS.inHold = true; else if (k === 'U') BS.inHold = false; else if (k === 'A') BS.inThrow = true; else if (k === 'B') BS.inThrow = false; else if (k === 'D') BS.inDuck = true; else if (k === 'E') BS.inDuck = false; else if (k === 'K') koTap = true; R.i++; } }
+  let tap = false, thr = false, koTap = false, puTap = false;
+  if (BS.replay) { const R = BS.replay; while (R.i < R.ev.length && R.ev[R.i][0] <= BS.step) { const k = R.ev[R.i][1]; if (k === 'J') tap = true; else if (k === 'T') thr = true; else if (k === 'H') BS.inHold = true; else if (k === 'U') BS.inHold = false; else if (k === 'A') BS.inThrow = true; else if (k === 'B') BS.inThrow = false; else if (k === 'D') BS.inDuck = true; else if (k === 'E') BS.inDuck = false; else if (k === 'K') koTap = true; else if (k === 'P') puTap = true; R.i++; } }
   else { tap = BS.qJump; thr = BS.qThrow; BS.qJump = BS.qThrow = false; const h = held, th = throwPtrs.size > 0;
     if (tap) BS.rec.push([BS.step, 'J']); if (thr) BS.rec.push([BS.step, 'T']); if (h !== BS.inHold) { BS.inHold = h; BS.rec.push([BS.step, h ? 'H' : 'U']); }
     if (th !== !!BS.inThrow) { BS.inThrow = th; BS.rec.push([BS.step, th ? 'A' : 'B']); }
     const dk = slideHeld; if (dk !== !!BS.inDuck) { BS.inDuck = dk; BS.rec.push([BS.step, dk ? 'D' : 'E']); }
-    koTap = BS.qKo; BS.qKo = false; }
+    koTap = BS.qKo; BS.qKo = false; puTap = BS.qPu; BS.qPu = false; }
+  BS.puTapNow = puTap;
   if (!BS.replay && (BS.step % FC_EVERY === 0 || BS.step % 60 === 0)) fcCapture(BS.step);
   if (tap) BS.jb = .3;   // springbuffer: ook een tik net vóór de landing telt
   if ((thr || BS.inThrow) && !BS.ko) bossThrow();
@@ -3321,6 +3323,7 @@ function actDown(p, id) {
   if (state === 'play' && mode === 'endless' && Math.hypot(p.x - SLIDE_BTN.x, p.y - (H - SLIDE_BTN.dy)) < SLIDE_BTN.r + 16) { slidePtrs.add(id); syncHeld(); slideBuf = .14; return; }
   if (state !== 'play') return;
   if (mode === 'boss' && BS && BS.replay) return;
+  if (mode === 'boss' && BS && BS.pu && BS.pu.life > 0 && Math.hypot(p.x - PU_X(), p.y - (groundY + BS.pu.y)) < 46) { BS.qPu = true; return; }   // power-up aantikken
   if (mode === 'boss' && BS && BS.ko) { const q = BS.ko.act[0]; if (q && Math.hypot(p.x - q.x, p.y - q.y) < 50) BS.qKo = true; return; }   // knock-out: tik de rondjes
   if (mode === 'boss' && Math.hypot(p.x - BUK_BTN.dx, p.y - (H - BUK_BTN.dy)) < BUK_BTN.r + 14) { slidePtrs.add(id); syncHeld(); return; }
   if (mode === 'boss' && p.x > W * .6) { throwPtrs.add(id); if (BS) BS.qThrow = true; return; }
