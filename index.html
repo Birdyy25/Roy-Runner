@@ -2158,7 +2158,7 @@ function bossDamage(d, x, y, big) {
   BS.hp -= d; BS.dmg += d; BS.hurt = .15;
   tone(180, 90, .1, 'sawtooth', .07); popText('-' + d, x + Math.random() * 30, y - Math.random() * 40, big ? '#ffe14f' : '#fff', big ? 26 : 18);
   if (BS.hp > 0) return;
-  BS.hp = 0;
+  BS.hp = 0; bossSplit();
   if (BS.stage < 3) { bossKoStart(); return; }
   state = 'win'; deadTimer = 0; BS.proj = []; BS.hz = []; BS.rain = []; shake = 18; flash = 1; const tk0 = FC.tok; setTimeout(() => { if (FC.tok === tk0) fcStop(); }, 4500);   // camera loopt nog even door voor de reactie
   worstCount = Math.floor(BS.dmg / 8) + 80 + 15 * BS.lives;
@@ -2172,7 +2172,22 @@ function bossDamage(d, x, y, big) {
   const gx = bossTX();
   for (let i = 0; i < 60; i++) particles.push({x: gx + (Math.random() - .5) * 120, y: groundY - 60 - Math.random() * 220, vx: (Math.random() - .5) * 600, vy: -Math.random() * 600, life: .8 + Math.random(), size: 5 + Math.random() * 6, col: ['#ffe14f', '#e0301e', '#2fae5a', '#fff'][i % 4]});
 }
+function bossSplit() {   // tijd van deze fase, vergeleken met je eigen record van die fase
+  const n = BS.stage, v = Math.round((BS.t - (BS.splitStart || 0)) * 10) / 10; BS.splits = BS.splits || []; BS.splits[n] = v;
+  const P = save.rodinaPhase || (save.rodinaPhase = {}), old = P[n], isNew = !BS.replay && (old == null || v < old);
+  BS.splitPop = {n, v, d: old != null && !BS.replay ? v - old : null, isNew, life: 3.2};
+  if (isNew) { P[n] = v; persist(); }
+  if (!BS.replay) tone(isNew ? 1046 : 660, isNew ? 1568 : 660, .18, 'triangle', .06);
+}
+function bossSplitsHtml() {
+  const S = BS.splits || [], P = save.rodinaPhase || {}; let h = '';
+  for (let n = 1; n <= 3; n++) { if (S[n] == null && P[n] == null) continue;
+    const cur = S[n] != null ? fmtT(S[n]) : '–', rec = !BS.replay && P[n] != null ? ` <span style="opacity:.7">· record ${fmtT(P[n])}</span>` : '', star = !BS.replay && S[n] != null && P[n] === S[n] ? ' ⭐' : '';
+    h += `<br>Fase ${n}: <b>${cur}</b>${star}${rec}`; }
+  return h ? '<br>' + h : '';
+}
 function bossSetStage(n) {   // midden in de overgang: nieuwe plek en nieuwe aanvallen
+  BS.splitStart = BS.t;
   BS.stage = n; BS.hpMax = STAGE_HP[n]; BS.hp = STAGE_HP[n]; BS.cyc = 'rest'; BS.ct = 1.6; BS.cycles = 0; BS.pi = 0; BS.clouds = []; BS.hint = BS.replay ? 0 : 5;
   theme = n === 2 ? STREET : CELLAR; themeFrom = null; themeT = 0;
   if (n === 2) BS.v = {x: W + 160, y: -160, mode: 'enter', t: 0, ht: 0, n: 0, lane: 'low', combo: null, tired: false, throwT: 0};
@@ -2180,15 +2195,17 @@ function bossSetStage(n) {   // midden in de overgang: nieuwe plek en nieuwe aan
 }
 // ---------- vaste rekenstap
 function updateBoss(dt) {
+  if (BS && BS.splitPop) BS.splitPop.life -= dt;
   if (state === 'dead' || state === 'win') {
     deadTimer += dt;
     if (deadTimer > (BS.replay ? 4.6 : 1.9) && !BS.shown) {   // in een replay nog even doorkijken naar de reactie
       BS.shown = true;
       lastFight = BS.replay ? lastFight : {s: BS.seed, r: encodeRep(BS.rec), steps: BS.step, n: save.name || 'Roy', fcFrames: fcHasContent(FC.frames) ? Array.from(FC.frames, x => x || '') : null, fcVideo: FCV.ready && FCV.ready.s === BS.seed ? FCV.ready : null};
       $('last10Btn').style.display = 'none';
-      if (BS.replay) showResult(state === 'win' ? 'Replay: Rodina verslagen' : 'Replay afgelopen', `Replay van <b>${BS.replay.name}</b><br>${state === 'win' ? 'Alle drie de fases in ' + fmtT(BS.t) : 'Tot fase ' + BS.stage + ' gekomen'}`);
-      else if (state === 'win') showResult('Rodina verslagen!', `Alle drie de fases in ${fmtT(BS.t)}${save.rodinaBest && save.rodinaBest.v >= Math.round(BS.t * 10) / 10 && save.rodinaBest.s === BS.seed ? ' · nieuw record!' : save.rodinaBest ? ' · record ' + fmtT(save.rodinaBest.v) : ''}<br>Met nog ${BS.lives} ${BS.lives === 1 ? 'hartje' : 'hartjes'} over<br>🌭 +${worstCount} worstjes`);
-      else showResult("Je bent geRoy'd", `<i>“${deathQuote}”</i><br><br>Fase ${BS.stage}/3 · ${STAGE_TITLE[BS.stage].toLowerCase()} had nog ${Math.max(1, Math.ceil(BS.hp / BS.hpMax * 100))}% over<br>${fmtT(BS.t)} volgehouden · 🌭 +${worstCount} worstjes`);
+      const splitsHtml = bossSplitsHtml();
+      if (BS.replay) showResult(state === 'win' ? 'Replay: Rodina verslagen' : 'Replay afgelopen', `Replay van <b>${BS.replay.name}</b><br>${state === 'win' ? 'Alle drie de fases in ' + fmtT(BS.t) : 'Tot fase ' + BS.stage + ' gekomen'}${splitsHtml}`);
+      else if (state === 'win') showResult('Rodina verslagen!', `Alle drie de fases in ${fmtT(BS.t)}${save.rodinaBest && save.rodinaBest.v >= Math.round(BS.t * 10) / 10 && save.rodinaBest.s === BS.seed ? ' · nieuw record!' : save.rodinaBest ? ' · record ' + fmtT(save.rodinaBest.v) : ''}<br>Met nog ${BS.lives} ${BS.lives === 1 ? 'hartje' : 'hartjes'} over<br>🌭 +${worstCount} worstjes${splitsHtml}`);
+      else showResult("Je bent geRoy'd", `<i>“${deathQuote}”</i><br><br>Fase ${BS.stage}/3 · ${STAGE_TITLE[BS.stage].toLowerCase()} had nog ${Math.max(1, Math.ceil(BS.hp / BS.hpMax * 100))}% over<br>${fmtT(BS.t)} volgehouden · 🌭 +${worstCount} worstjes${splitsHtml}`);
     }
     return;
   }
@@ -2726,6 +2743,14 @@ function drawBoss(time) {
   drawWorst(c, 24, 50, -0.3, 20); hudText(c, `× ${worstCount}`, 42, 56, 16);
   hudText(c, `⏱ ${fmtT(BS.t)}`, W / 2, 68, 17, 'center', '#fff');
   const best = save.rodinaBest; if (best && !BS.replay) hudText(c, `record ${fmtT(best.v)}`, W / 2, 83, 10.5, 'center', BS.t > best.v ? 'rgba(255,170,150,.9)' : 'rgba(255,255,255,.75)');
+  { const n = BS.stage, done = BS.splits && BS.splits[n] != null, pt = done ? BS.splits[n] : BS.t - (BS.splitStart || 0), pb = save.rodinaPhase && save.rodinaPhase[n];
+    hudText(c, `fase ${n}  ${fmtT(pt)}` + (pb != null && !BS.replay ? `  ·  record ${fmtT(pb)}` : ''), W / 2, best && !BS.replay ? 97 : 84, 10.5, 'center', pb != null && !BS.replay && pt > pb ? 'rgba(255,170,150,.9)' : 'rgba(255,255,255,.8)'); }
+  if (BS.splitPop && BS.splitPop.life > 0) { const S = BS.splitPop, a = Math.min(1, S.life * 2, (3.2 - S.life) * 5);
+    c.globalAlpha = a; c.fillStyle = 'rgba(30,16,8,.78)'; rr(c, W / 2 - 120, 112, 240, S.d != null || S.isNew ? 54 : 34, 14); c.fill(); c.strokeStyle = S.isNew ? '#ffe14f' : '#f7efdc'; c.lineWidth = 2; c.stroke();
+    hudText(c, `Fase ${S.n}  ·  ${fmtT(S.v)}`, W / 2, 135, 18, 'center', '#fff');
+    if (S.isNew) hudText(c, S.d != null ? `nieuw record!  ${S.d.toFixed(1)} s` : 'nieuw record!', W / 2, 155, 13, 'center', '#ffe14f');
+    else if (S.d != null) hudText(c, `+${S.d.toFixed(1)} s  ·  record ${fmtT(save.rodinaPhase[S.n])}`, W / 2, 155, 13, 'center', 'rgba(255,170,150,.95)');
+    c.globalAlpha = 1; }
   { let yy = 84; const F = BS.fx;
     const chip = (t, txt, k) => { c.fillStyle = 'rgba(43,26,18,.72)'; rr(c, 8, yy - 11, 112, 22, 11); c.fill(); drawPUIcon(c, t, 22, yy, time, .42); hudText(c, txt, 40, yy + 5, 12, 'left'); if (k != null) { c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(40, yy + 9, 50, 3); c.fillStyle = '#ffe14f'; c.fillRect(40, yy + 9, 50 * k, 3); } yy += 24; };
     if (F.espresso > 0) chip('espresso', 'snel gooien', F.espresso / BPU.espresso.dur);
