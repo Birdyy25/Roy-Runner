@@ -3677,6 +3677,7 @@ function updateNB(dt) {
   NB.boss.t = (NB.boss.t || 0) + dt;
   NB.card = Math.max(0, (NB.card || 0) - dt);
   nbPowerTick(dt); if (state !== 'play') return;
+  for (const pl of NB.plats) pl.dx = 0;   // staat de baas stil (ijsje, knock-out), dan staan de pizza's ook echt stil en glij je er niet af
   if (NB.trans <= 0 && !(NB.card > .9) && !(NB.pw.ijs > 0)) D.phases[NB.phase - 1].update(NB, dt);
   // gevaren
   for (const z of NB.hz) {
